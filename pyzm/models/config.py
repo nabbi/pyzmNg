@@ -229,6 +229,10 @@ class DetectorConfig(BaseModel):
     pattern: str = ".*"
     zone_match_strategy: ZoneMatchStrategy = ZoneMatchStrategy.ANY_MATCHING
 
+    # One box per animal, see pyzm.ml.merge.  None = off.
+    merge_overlap: float | None = Field(default=None, gt=0, le=1)
+    merge_keep: dict[str, list[str]] = Field(default_factory=dict)
+
     # Past-detection matching
     match_past_detections: bool = False
     past_det_max_diff_area: str = "5%"
@@ -291,6 +295,15 @@ class DetectorConfig(BaseModel):
         strategy = MatchStrategy(general.get("same_model_sequence_strategy", "first"))
         frame_strat = FrameStrategy(general.get("frame_strategy", "most_models"))
 
+        object_general = (ml_options.get("object") or {}).get("general") or {}
+        merge_overlap = _merge_overlap(object_general.get("merge_overlap"))
+        merge_keep = _merge_keep(object_general.get("merge_keep"))
+        if merge_keep and merge_overlap is None:
+            logger.warning("merge_keep does nothing without merge_overlap")
+        for key in ("merge_overlap", "merge_keep"):
+            if key in general:
+                logger.warning("general.%s has no effect; move it to object.general", key)
+
         # Per-label past-detection area overrides: car_past_det_max_diff_area, etc.
         label_area_overrides: dict[str, str] = {}
         for k, v in general.items():
@@ -307,6 +320,8 @@ class DetectorConfig(BaseModel):
             zone_match_strategy=ZoneMatchStrategy(
                 general.get("zone_match_strategy", ZoneMatchStrategy.ANY_MATCHING.value)
             ),
+            merge_overlap=merge_overlap,
+            merge_keep=merge_keep,
             match_past_detections=_bool(general.get("match_past_detections")),
             past_det_max_diff_area=general.get("past_det_max_diff_area", "5%"),
             past_det_max_diff_area_labels=label_area_overrides,
@@ -316,6 +331,39 @@ class DetectorConfig(BaseModel):
             monitor_id=general.get("monitor_id"),
             type_overrides=type_overrides,
         )
+
+
+def _merge_overlap(value: Any) -> float | None:
+    """Read ``merge_overlap``: ``0.5`` or ``"50%"``.  Unset, ``no`` and ``0`` are off.
+
+    A value that makes no sense is off too: two boxes are better than no detection.
+    """
+    text = str(value).strip().lower()
+    if text in ("none", "", "no", "false", "off"):
+        return None
+    try:
+        share = float(text[:-1]) / 100 if text.endswith("%") else float(text)
+    except ValueError:
+        share = -1.0
+    if share == 0:
+        return None
+    if not 0 < share <= 1:
+        logger.error("merge_overlap: %r is not a share such as 0.5 or 50%%, boxes are not merged", value)
+        return None
+    return share
+
+
+def _merge_keep(value: Any) -> dict[str, list[str]]:
+    """Read ``merge_keep``: per label of the other model, the SpeciesNet names it beats."""
+    if not value:
+        return {}
+    if not isinstance(value, dict):
+        logger.error("merge_keep: %r is not a mapping such as {dog: [coyote]}, ignored", value)
+        return {}
+    return {
+        str(label): [str(n) for n in (names if isinstance(names, list) else [names])]
+        for label, names in value.items()
+    }
 
 
 def _build_type_overrides(section_general: dict[str, Any]) -> TypeOverrides | None:

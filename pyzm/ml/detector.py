@@ -419,13 +419,13 @@ class Detector:
             image = self._load_image(input)
             result = pipeline.run(image, zones=zones)
             result.frame_id = "single"
-            return result
+            return self._merge(result)
 
         # Single numpy array
         if isinstance(input, np.ndarray):
             result = pipeline.run(input, zones=zones)
             result.frame_id = "single"
-            return result
+            return self._merge(result)
 
         # Multiple frames: list of (frame_id, image) tuples
         if isinstance(input, list):
@@ -670,7 +670,7 @@ class Detector:
         for r in results[1:]:
             if _is_better(r, best, strategy):
                 best = r
-        return best
+        return self._merge(best)
 
     # -- class methods --------------------------------------------------------
 
@@ -842,6 +842,16 @@ class Detector:
 
     # -- multi-frame logic ----------------------------------------------------
 
+    def _merge(self, result: DetectionResult) -> DetectionResult:
+        """Join double boxes in the result that was picked.
+
+        Not per frame: ``most_models`` and ``most`` count what the models found.
+        """
+        from pyzm.ml.merge import merge_animals
+
+        result.detections = merge_animals(result.detections, self._config)
+        return result
+
     def _detect_multi_frame(
         self,
         frames: list[tuple[int | str, "np.ndarray"]],
@@ -879,7 +889,7 @@ class Detector:
                 # Short-circuit for 'first' / 'first_new' strategies
                 if strategy in (FrameStrategy.FIRST, FrameStrategy.FIRST_NEW) and result.matched:
                     logger.debug("Frame strategy %r: returning frame %s", strategy.value, frame_id)
-                    return result
+                    return self._merge(result)
 
             if not all_results:
                 return DetectionResult()
@@ -890,7 +900,7 @@ class Detector:
                 if _is_better(result, best, strategy):
                     best = result
 
-            return best
+            return self._merge(best)
         finally:
             for backend in locked_backends:
                 backend.release_lock()

@@ -245,7 +245,7 @@ stops at the first model that finds something:
    ml_sequence:
      object:
        general:
-         pattern: "^(person|car|dog|cat|animal|deer|raccoon|coyote)$"
+         pattern: "^(person|car|dog|cat|animal|deer|raccoon|coyote|wolf|fox)$"
          same_model_sequence_strategy: union
        sequence:
          - name: YOLO ONNX
@@ -258,8 +258,37 @@ stops at the first model that finds something:
            object_min_confidence: 0.4
            object_processor: gpu
 
-``union`` keeps what both models find, so an animal can have two labels: YOLO may
-call a coyote ``dog`` or ``cat``, and that label stays next to ``coyote``.
+``union`` keeps what both models find, so an animal can have two boxes: YOLO may
+call a coyote ``dog`` or ``cat``, and that box stays on top of ``coyote``.  Set
+``merge_overlap`` to get one box per animal:
+
+.. code-block:: yaml
+
+   ml_sequence:
+     object:
+       general:
+         same_model_sequence_strategy: union
+         merge_overlap: 0.5
+         merge_keep:
+           dog: [coyote, wolf]
+
+* ``merge_overlap`` is how much of the area the two boxes cover together they must
+  share, as ``0.5`` or ``"50%"``.  It is off by default.  Two animals side by side
+  share far less than two boxes of one animal, so ``0.5`` is a good start.
+  It needs ``union``, and a name of its own for each model.
+* ``pattern`` and zones come first.  A name the pattern leaves out is gone before
+  the merge, and the other model's ``dog`` stays.
+* SpeciesNet's box stays, with its name.  If it only says ``animal``, the box gets
+  the other model's label, for example ``cat``.
+* A model's second box on the same spot counts as a second animal and stays.
+* ``merge_keep`` is optional: here a ``dog`` from the other model beats ``coyote``
+  and ``wolf``.  Use it where a pet is mistaken for its wild relatives.  A real
+  coyote that the other model calls ``dog`` is then a ``dog`` too, however unsure
+  that model is, so set it only for the cameras that need it.
+* Only the ten animals YOLO knows are merged, and a label both models give.  A
+  person or a car is never merged, however much it overlaps an animal.
+* The boxes are joined after ``frame_strategy`` has picked the frame, so the
+  setting does not change which frame that is.  Each merge is in the debug log.
 
 ``pyzm.serve`` loads the directory by its name: ``--models "SpeciesNet=speciesnet"``.
 

@@ -506,7 +506,8 @@ returned detections, so it is identical local and remote:
 - ``min_confidence`` (sent on the ``/infer`` call and applied in place of the
   value this server loaded the model with)
 - ``pattern``, zones (including ``zone_match_strategy``), ``max_detection_size``
-- ``model_sequence``, ``same_model_sequence_strategy``, ``frame_strategy``
+- ``model_sequence``, ``same_model_sequence_strategy``, ``frame_strategy``,
+  ``merge_overlap``, ``merge_keep``
 - past-detection filtering and ``pre_existing_labels`` gating
 
 **The server owns the machine** -- never sent by the client, never derived from
